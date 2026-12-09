@@ -43,15 +43,24 @@ def edge_map(img_small, return_thin=False):
 
 
 def corners_from_contours(edges):
+    """Largest contour that simplifies to a convex quadrilateral.
+
+    The convex hull is tried after the raw contour: a hand or a thumb
+    holding the page makes a bump (or a dent) in the outline, and the hull
+    plus a coarser polygon approximation cuts it off.
+    """
     h, w = edges.shape
     contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
     contours = sorted(contours, key=cv2.contourArea, reverse=True)[:10]
     for c in contours:
-        peri = cv2.arcLength(c, True)
-        for eps in (0.02, 0.03, 0.04):
-            approx = cv2.approxPolyDP(c, eps * peri, True)
-            if len(approx) == 4 and is_reasonable_quad(approx, h * w):
-                return order_corners(approx)
+        for shape in (c, cv2.convexHull(c)):
+            peri = cv2.arcLength(shape, True)
+            for eps in (0.02, 0.03, 0.04, 0.06, 0.08, 0.10):
+                approx = cv2.approxPolyDP(shape, eps * peri, True)
+                if len(approx) < 4:
+                    break
+                if len(approx) == 4 and is_reasonable_quad(approx, h * w):
+                    return order_corners(approx)
     return None
 
 
@@ -181,6 +190,17 @@ def refine_corners(gray_full, corners, win=11):
 def detect_page(img, return_debug=False):
     """Return (corners in full-res pixels or None, method name, debug dict)."""
     small, scale = _resize_for_detection(img)
+    # Pad with the typical colour of the photo's border (usually the table).
+    # Where the page runs off the photo, page meets padding and makes an
+    # edge, so its outline still closes; where the table meets the padding
+    # the colours match and no false edge appears.
+    pad = int(0.03 * max(small.shape[:2]))
+    rim = np.concatenate([small[0], small[-1], small[:, 0], small[:, -1]])
+    bg = np.median(rim, axis=0)
+    if bg.mean() > 150:  # border is mostly paper: pad darker so the frame still closes
+        bg = bg * 0.4
+    small = cv2.copyMakeBorder(small, pad, pad, pad, pad, cv2.BORDER_CONSTANT,
+                               value=[float(v) for v in bg])
     edges, thin = edge_map(small, return_thin=True)
     method = "contour"
     corners = corners_from_contours(edges)
@@ -192,8 +212,8 @@ def detect_page(img, return_debug=False):
     else:
         # thin (non-dilated) edges of the text-erased image give a sharper line fit
         corners = refine_with_edge_lines(thin, corners)
-        corners = corners / scale
+        corners = (corners - pad) / scale
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         corners = refine_corners(gray, corners.astype(np.float32))
-    debug = {"edges": edges, "scale": scale}
+    debug = {"edges": edges[pad:-pad, pad:-pad], "scale": scale}
     return (corners, method, debug) if return_debug else (corners, method)
