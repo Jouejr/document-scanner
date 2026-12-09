@@ -5,11 +5,12 @@ This tool takes a phone photo of a page or an ID card shot at an angle and turns
 **Why:** students digitize notes and handouts all the time, and the department wants to digitize Arabic textbook material. A page is a plane, so one homography is enough to map the tilted photo to a flat rectangle (CSE381 Lecture 6).
 
 ![demo](docs/demo.webp)
-*Left: detected corners (the bottom-left one is hidden under a thumb). Middle: colour scan with the shadow removed. Right: black-and-white scan.*
+*A real phone photo of an assignment sheet (name and ID pixelated). Left: detected page. Middle: colour scan. Right: black-and-white scan.*
 
 ## Key result
 
-**30 / 30 synthetic test photos detected, mean corner error 0.75 px** at 1600×1200. Every photo has a colour cast, a shadow and sensor noise, and every third one has a corner hidden by a thumb. Reproduce it with `python make_samples.py -n 30 && python evaluate.py`. Results on real phone photos go in [`docs/results.md`](docs/results.md).
+- **Synthetic: 30 / 30 detected, mean corner error 0.66 px** at 1600×1200. Every photo has a colour cast, a shadow and noise, and every third one has a corner hidden by a thumb. Reproduce it with `python make_samples.py -n 30 && python evaluate.py`.
+- **Real phone photos (first batch of 6): page found in 6 / 6, up from 1 / 6 in v1.** All corners were correct in 3. In the other 3 the page runs off the photo, so only the visible part is scanned. Details and what changed: [`docs/results.md`](docs/results.md).
 
 ## Run it
 
@@ -30,7 +31,7 @@ Options: `--mode color|gray|bw`, `--paper auto|a4|id`, `--wb white_patch|gray_wo
 | 1 | Downscale to 600 px high | `INTER_AREA` resize | Faster and less texture noise. Area resampling avoids aliasing (L3) |
 | 2 | Erase text | Morphological closing, 9×9 | The page becomes one bright blob, so only its border gives edges |
 | 3 | Edges | Gaussian 5×5 → Canny with median-based thresholds (T_high ≈ 2×T_low) | Derivatives hate noise, so smooth first (L4) |
-| 4 | Rough corners | Largest convex 4-sided contour (`approxPolyDP`), checked for area and angles | Fast and correct in most photos |
+| 4 | Rough corners | Pad with the border colour → largest 4-sided contour or its convex hull (`approxPolyDP`), checked for area and angles | The padding closes pages cut off by the photo frame; the hull cuts off a hand holding the page |
 | 4b | Fallback | Hough lines (ρ, θ), outermost horizontal and vertical lines, then intersect | Voting tolerates gaps and clutter (L4); this is the brief's stretch goal |
 | 5 | Refine corners | RANSAC line fit on the middle 70 % of each side, then intersect neighbouring sides | Recovers a corner hidden by a finger. Outliers are outvoted (L6) |
 | 6 | Homography | Own normalized DLT with SVD (checked against OpenCV in the tests) | 4 point pairs fix the 8 DoF (L6) |
